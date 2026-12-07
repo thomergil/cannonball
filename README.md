@@ -6,6 +6,8 @@ Saves the photos a Canon EOS camera sends with **Auto send images to computer**.
 A replacement for Canon Image Transfer Utility 2, for macOS and Linux. Tested
 with an EOS 90D.
 
+[☕ Buy me a coffee](https://www.buymeacoffee.com/thomer)
+
 ## Install
 
 **macOS 13+, Apple Silicon:** download
@@ -99,4 +101,4 @@ scripts/build-macos.sh            # dist/Cannonball-<version>.dmg
 
 MIT. Not affiliated with Canon. Canon and EOS are trademarks of Canon Inc.
 
-☕ [Buy me a coffee](https://www.buymeacoffee.com/thomer)
+[☕ Buy me a coffee](https://www.buymeacoffee.com/thomer)
