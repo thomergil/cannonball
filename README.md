@@ -98,3 +98,5 @@ scripts/build-macos.sh            # dist/Cannonball-<version>.dmg
 ## License
 
 MIT. Not affiliated with Canon. Canon and EOS are trademarks of Canon Inc.
+
+☕ [Buy me a coffee](https://www.buymeacoffee.com/thomer)
