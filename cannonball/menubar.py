@@ -159,18 +159,22 @@ def describe(state: State, st: Snapshot, problem: str | None) -> tuple[str, str]
 
 
 def about_options() -> dict:
-    """The About panel's name, version and link to the project; macOS adds the app's icon.
+    """The About panel's name, version and links; macOS adds the app's icon.
 
     Name and version are given, not read from Info.plist, so a run from a checkout shows them too.
     """
-    homepage = NSAttributedString.alloc().initWithString_attributes_(
+    credits = NSAttributedString.alloc().initWithString_attributes_(
         consts.HOMEPAGE, {NSLinkAttributeName: NSURL.URLWithString_(consts.HOMEPAGE)}
-    )
+    ).mutableCopy()
+    credits.appendAttributedString_(NSAttributedString.alloc().initWithString_("\n\n"))
+    credits.appendAttributedString_(NSAttributedString.alloc().initWithString_attributes_(
+        "Buy me a coffee", {NSLinkAttributeName: NSURL.URLWithString_("https://www.buymeacoffee.com/thomer")}
+    ))
     return {
         NSAboutPanelOptionApplicationName: consts.APP_NAME,
         NSAboutPanelOptionApplicationVersion: __version__,
         NSAboutPanelOptionVersion: "",  # else macOS adds CFBundleVersion in parentheses
-        NSAboutPanelOptionCredits: homepage,
+        NSAboutPanelOptionCredits: credits,
     }
 
 

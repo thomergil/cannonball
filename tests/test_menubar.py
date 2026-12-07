@@ -56,7 +56,7 @@ def test_show_runs_the_timer_only_for_the_shimmer_and_sets_each_icon_once():
     assert images == ["idle", "f0", "still"]
 
 
-def test_about_shows_the_version_and_links_to_the_project():
+def test_about_shows_the_version_and_links():
     from AppKit import (
         NSAboutPanelOptionApplicationName,
         NSAboutPanelOptionApplicationVersion,
@@ -73,9 +73,12 @@ def test_about_shows_the_version_and_links_to_the_project():
     assert options[NSAboutPanelOptionApplicationVersion] == __version__
     assert options[NSAboutPanelOptionVersion] == ""  # no "(build)" after the version
     credits = options[NSAboutPanelOptionCredits]
-    assert credits.string() == consts.HOMEPAGE
-    link, _ = credits.attribute_atIndex_effectiveRange_(NSLinkAttributeName, 0, None)
-    assert str(link.absoluteString()) == consts.HOMEPAGE
+    assert credits.string() == f"{consts.HOMEPAGE}\n\nBuy me a coffee"
+    homepage, _ = credits.attribute_atIndex_effectiveRange_(NSLinkAttributeName, 0, None)
+    assert str(homepage.absoluteString()) == consts.HOMEPAGE
+    index = credits.string().index("Buy me a coffee")
+    coffee, _ = credits.attribute_atIndex_effectiveRange_(NSLinkAttributeName, index, None)
+    assert str(coffee.absoluteString()) == "https://www.buymeacoffee.com/thomer"
 
 
 def test_no_updater_outside_the_app(monkeypatch):
