@@ -11,22 +11,16 @@ from enum import StrEnum, auto
 
 import objc
 from AppKit import (
-    NSAboutPanelOptionApplicationName,
-    NSAboutPanelOptionApplicationVersion,
-    NSAboutPanelOptionCredits,
-    NSAboutPanelOptionVersion,
     NSAlert,
     NSAlertFirstButtonReturn,
     NSAlertStyleCritical,
     NSApplication,
     NSApplicationActivationPolicyAccessory,
-    NSAttributedString,
     NSColor,
     NSCompositingOperationDestinationOut,
     NSGradient,
     NSGraphicsContext,
     NSImage,
-    NSLinkAttributeName,
     NSMenu,
     NSMenuItem,
     NSSquareStatusItemLength,
@@ -37,8 +31,9 @@ from AppKit import (
 from Foundation import NSURL, NSBundle, NSMakeRect, NSObject, NSRunLoop, NSRunLoopCommonModes, NSTimer
 from PyObjCTools import AppHelper
 
-from . import __version__, config, consts, localnet, services, updates
+from . import config, consts, localnet, services, updates
 from .__main__ import Supervisor, arguments, supervisor
+from .about import AboutPanel
 from .status import Snapshot, State
 
 log = logging.getLogger(__name__)
@@ -158,31 +153,12 @@ def describe(state: State, st: Snapshot, problem: str | None) -> tuple[str, str]
     return title, TEXT["last"].format(count=last.count, ago=ago(last.time)) if last else ""
 
 
-def about_options() -> dict:
-    """The About panel's name, version and links; macOS adds the app's icon.
-
-    Name and version are given, not read from Info.plist, so a run from a checkout shows them too.
-    """
-    credits = NSAttributedString.alloc().initWithString_attributes_(
-        consts.HOMEPAGE, {NSLinkAttributeName: NSURL.URLWithString_(consts.HOMEPAGE)}
-    ).mutableCopy()
-    credits.appendAttributedString_(NSAttributedString.alloc().initWithString_("\n\n"))
-    credits.appendAttributedString_(NSAttributedString.alloc().initWithString_attributes_(
-        "Buy me a coffee", {NSLinkAttributeName: NSURL.URLWithString_("https://www.buymeacoffee.com/thomer")}
-    ))
-    return {
-        NSAboutPanelOptionApplicationName: consts.APP_NAME,
-        NSAboutPanelOptionApplicationVersion: __version__,
-        NSAboutPanelOptionVersion: "",  # else macOS adds CFBundleVersion in parentheses
-        NSAboutPanelOptionCredits: credits,
-    }
-
-
 class MenuBar(NSObject):
     def initWithSupervisor_listener_(self, sup: Supervisor, listener):
         self = objc.super(MenuBar, self).init()
         self.sup = sup
         self.listener = listener
+        self.about_panel = None
         self.started = time.monotonic()
         self.alert_flag = sup.cfg.state_dir / consts.STATE_ALERTED
         hosts = list(sup.hosts)
@@ -294,7 +270,9 @@ class MenuBar(NSObject):
     def about_(self, _) -> None:
         app = NSApplication.sharedApplication()
         app.activateIgnoringOtherApps_(True)  # a menu bar app's panel opens behind the frontmost app otherwise
-        app.orderFrontStandardAboutPanelWithOptions_(about_options())
+        if self.about_panel is None:
+            self.about_panel = AboutPanel.alloc().initWithApplication_(app)
+        self.about_panel.show()
 
     @objc.python_method
     def stop(self) -> None:

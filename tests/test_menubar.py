@@ -56,29 +56,43 @@ def test_show_runs_the_timer_only_for_the_shimmer_and_sets_each_icon_once():
     assert images == ["idle", "f0", "still"]
 
 
-def test_about_shows_the_version_and_links():
-    from AppKit import (
-        NSAboutPanelOptionApplicationName,
-        NSAboutPanelOptionApplicationVersion,
-        NSAboutPanelOptionCredits,
-        NSAboutPanelOptionVersion,
-        NSLinkAttributeName,
-    )
+def test_about_shows_the_version_and_exact_coffee_image(monkeypatch):
+    from AppKit import NSApplication, NSImageOnly
 
-    from cannonball import __version__, consts
-    from cannonball.menubar import about_options
+    from cannonball import __version__, about, consts
 
-    options = about_options()
-    assert options[NSAboutPanelOptionApplicationName] == consts.APP_NAME
-    assert options[NSAboutPanelOptionApplicationVersion] == __version__
-    assert options[NSAboutPanelOptionVersion] == ""  # no "(build)" after the version
-    credits = options[NSAboutPanelOptionCredits]
-    assert credits.string() == f"{consts.HOMEPAGE}\n\nBuy me a coffee"
-    homepage, _ = credits.attribute_atIndex_effectiveRange_(NSLinkAttributeName, 0, None)
-    assert str(homepage.absoluteString()) == consts.HOMEPAGE
-    index = credits.string().index("Buy me a coffee")
-    coffee, _ = credits.attribute_atIndex_effectiveRange_(NSLinkAttributeName, index, None)
-    assert str(coffee.absoluteString()) == "https://www.buymeacoffee.com/thomer"
+    app = NSApplication.sharedApplication()
+    panel = about.AboutPanel.alloc().initWithApplication_(app)
+    window = panel.window
+    try:
+        window.contentView().layoutSubtreeIfNeeded()
+        icon_view, title, version, project, coffee = window.contentView().arrangedSubviews()
+        assert window.title() == f"About {consts.APP_NAME}"
+        assert icon_view.image() == app.applicationIconImage()
+        assert title.stringValue() == consts.APP_NAME
+        assert version.stringValue() == f"Version {__version__}"
+        assert project.title() == "Project on GitHub"
+        assert coffee.accessibilityLabel() == "Buy me a coffee"
+        assert coffee.imagePosition() == NSImageOnly
+        assert not coffee.isBordered()
+        size = coffee.image().size()
+        assert size.width == 174
+        assert size.height == pytest.approx(174 * 153 / 545)
+        assert coffee.image().representations()[0].pixelsWide() == 545
+        assert coffee.image().representations()[0].pixelsHigh() == 153
+        bounds = window.contentView().bounds()
+        assert all(view.frame().size.height > 0 for view in window.contentView().arrangedSubviews())
+        assert bounds.size.width >= 304
+        assert coffee.frame().origin.y >= 22
+
+        opened = []
+        workspace = SimpleNamespace(openURL_=lambda url: opened.append(str(url.absoluteString())))
+        monkeypatch.setattr(about, "NSWorkspace", SimpleNamespace(sharedWorkspace=lambda: workspace))
+        project.performClick_(None)
+        coffee.performClick_(None)
+        assert opened == [consts.HOMEPAGE, "https://www.buymeacoffee.com/thomer"]
+    finally:
+        window.close()
 
 
 def test_no_updater_outside_the_app(monkeypatch):
@@ -126,16 +140,27 @@ def test_updater_starts_sparkle_from_the_apps_frameworks(monkeypatch, tmp_path):
     assert started == [(True, None, None)]  # checks on its own schedule from launch
 
 
-def test_about_brings_the_panel_forward_with_the_options(monkeypatch):
+def test_about_reopens_one_panel_and_activates_the_app(monkeypatch):
     from cannonball import menubar
 
     calls = []
-    app = SimpleNamespace(activateIgnoringOtherApps_=lambda flag: calls.append(("activate", flag)),
-                          orderFrontStandardAboutPanelWithOptions_=lambda options: calls.append(("panel", options)))
+    app = SimpleNamespace(activateIgnoringOtherApps_=lambda flag: calls.append(("activate", flag)))
+    panel = SimpleNamespace(show=lambda: calls.append(("show",)))
+
+    def create(application):
+        assert application is app
+        calls.append(("create",))
+        return panel
+
     monkeypatch.setattr(menubar, "NSApplication", SimpleNamespace(sharedApplication=lambda: app))
-    monkeypatch.setattr(menubar, "about_options", lambda: {"marker": 1})
-    menubar.MenuBar.alloc().init().about_(None)
-    assert calls == [("activate", True), ("panel", {"marker": 1})]
+    monkeypatch.setattr(menubar, "AboutPanel", SimpleNamespace(
+        alloc=lambda: SimpleNamespace(initWithApplication_=create),
+    ))
+    bar = menubar.MenuBar.alloc().init()
+    bar.about_panel = None
+    bar.about_(None)
+    bar.about_(None)
+    assert calls == [("activate", True), ("create",), ("show",), ("activate", True), ("show",)]
 
 
 def test_waiting_shows_last_session():

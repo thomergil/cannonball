@@ -9,7 +9,10 @@ from cannonball import __version__, consts  # noqa: E402
 a = Analysis(
     [os.path.join(SPECPATH, "entry.py")],
     pathex=[ROOT],
-    datas=[(os.path.join(ROOT, consts.PACKAGE, "defaults.toml"), consts.PACKAGE)],
+    datas=[
+        (os.path.join(ROOT, consts.PACKAGE, "defaults.toml"), consts.PACKAGE),
+        (os.path.join(ROOT, consts.PACKAGE, "buy-me-a-coffee.png"), consts.PACKAGE),
+    ],
     hiddenimports=["ServiceManagement", "PyObjCTools.AppHelper"],
     excludes=["tkinter", "unittest", "pydoc", "test"],
 )
