@@ -290,6 +290,17 @@ class Session:
             self.notify(Progress(Event.CONNECTED))
 
             count = 0
+            # EOS R sends this marker during first-time Auto-send pairing. The
+            # Canon utility completes that handshake by running the normal
+            # shutdown tail; staying in the long-lived polling loop leaves the
+            # camera displaying "use Canon apps" and never records the pairing.
+            if canon.has_record(events or b"", canon.REQUEST_AUTO_SEND) and not canon.objects(events or b""):
+                log.info("%s: completing Auto-send pairing", self.host)
+                for code, params in canon.FINISH:
+                    rc, _, _ = c.op(code, *params)
+                    log.debug("pairing finish 0x%04X -> 0x%04X", code, rc)
+                return OK
+
             idle_since = time.monotonic()
             while True:
                 objects = canon.objects(events)

@@ -284,7 +284,12 @@ def _stop(proc: subprocess.Popen | None) -> None:
 def create(cfg: Config, on_camera: OnCamera) -> Discovery:
     if sys.platform == "darwin":
         return MacDiscovery(cfg, on_camera)
-    if AvahiDiscovery.usable():
-        return AvahiDiscovery(cfg, on_camera)
+    # avahi-publish-service publishes through the daemon, which advertises on
+    # every interface enabled in avahi-daemon.conf. That is a bad fit for a
+    # camera pairing flow: VPN and other virtual-network records can make the
+    # camera reject an otherwise valid target. The zeroconf backend binds
+    # explicitly to the IPv4 addresses selected by Config.networks.
+    # Keep AvahiDiscovery available for compatibility and explicit callers,
+    # but do not select it automatically on Linux.
     return ZeroconfDiscovery(cfg, on_camera)
 

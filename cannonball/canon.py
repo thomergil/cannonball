@@ -53,6 +53,7 @@ FINISH = [
 ]
 
 OBJECT_RECORD = 0xC1AB  # an image the camera wants to send
+REQUEST_AUTO_SEND = 0xC1B1  # camera asks the computer to complete auto-send pairing
 PROPERTY_RECORDS = {0xC189, 0xC18A}  # property values and their allowed values
 RECORD_LOG_BYTES = 64
 
@@ -113,6 +114,11 @@ def objects(data: bytes) -> list[ObjectRecord]:
         path = body[24:].split(b"\0")[0].decode("latin-1")
         out.append(ObjectRecord(handle, size, path, fmt))
     return out
+
+
+def has_record(data: bytes, kind: int) -> bool:
+    """Whether an event table contains a vendor record of *kind*."""
+    return any(record_kind == kind for record_kind, _ in events(data))
 
 
 def _string(data: bytes, pos: int) -> tuple[str, int]:
