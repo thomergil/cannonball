@@ -51,6 +51,24 @@ def test_any_prefix_on_a_hardware_interface(adapters):
     assert "10.8.0.0" not in local and "10.8.1.255" not in local  # the subnet's network and broadcast addresses
 
 
+def test_configured_camera_networks_expand_scope_not_advertised_interfaces(adapters):
+    adapters.append(adapter("en0", 4, "192.0.2.10/24"))
+    remote = ipaddress.IPv4Network("198.51.100.0/24")
+    local = lan.current((remote,))
+    assert local.interfaces == {4: "192.0.2.10"}
+    assert local.networks == (ipaddress.IPv4Network("192.0.2.0/24"),)
+    assert "198.51.100.25" in local
+    assert "198.51.101.25" not in local
+    assert "allowed camera networks: 198.51.100.0/24" in local.describe()
+
+
+def test_configured_camera_network_can_be_a_single_host(adapters):
+    host = ipaddress.IPv4Network("198.51.100.25/32")
+    local = lan.current((host,))
+    assert "198.51.100.25" in local
+    assert "198.51.100.26" not in local
+
+
 def test_tunnels_containers_loopback_and_link_local_are_left_out(adapters):
     adapters += [
         adapter("lo0", 1, "127.0.0.1/8"),

@@ -1,5 +1,6 @@
 """Configuration: defaults.toml, overridden key by key by the user's file."""
 
+import ipaddress
 import logging
 import math
 import os
@@ -84,6 +85,7 @@ class Timing:
 class Config:
     download: Download
     hosts: list[str]
+    camera_networks: tuple[ipaddress.IPv4Network, ...]
     name: str
     guid: uuid.UUID
     advertise: bool
@@ -195,6 +197,21 @@ def _include_extensions(values: list[str]) -> frozenset[str]:
     return frozenset(extensions)
 
 
+def _camera_networks(values: list[str]) -> tuple[ipaddress.IPv4Network, ...]:
+    """Parse explicit IPv4 camera networks; these permit routed cameras, not routes."""
+    networks = []
+    for value in values:
+        try:
+            network = ipaddress.ip_network(value, strict=True)
+        except ValueError as e:
+            raise ValueError(f"camera_networks entries must be IPv4 subnets in CIDR notation, not {value!r}") from e
+        if not isinstance(network, ipaddress.IPv4Network):
+            raise ValueError(f"camera_networks entries must be IPv4 subnets in CIDR notation, not {value!r}")
+        if network not in networks:
+            networks.append(network)
+    return tuple(networks)
+
+
 # Every timing.* value must be at least 0, and these more than 0 (at 0,
 # Cannonball would spin or every operation would fail at once).
 POSITIVE_TIMINGS = ("poll_interval", "event_poll", "connect_window", "connect_timeout", "connect_retry", "op_timeout", "read_timeout", "stall_timeout")
@@ -256,6 +273,7 @@ def load(path: Path | None = None) -> Config:
         user = tomllib.loads(path.read_text()) if path.exists() else {}
         retired = tuple(key for key in RETIRED if user.pop(key, None) is not None)
         raw = _merge(tomllib.loads(DEFAULTS.read_text()), user)
+        camera_networks = _camera_networks(raw["camera_networks"])
         _check_ranges(raw)
         download = Download(**{
             **raw["download"],
@@ -276,6 +294,7 @@ def load(path: Path | None = None) -> Config:
     return Config(
         download=download,
         hosts=raw["hosts"],
+        camera_networks=camera_networks,
         name=raw["name"] or socket.gethostname().split(".")[0],
         guid=guid,
         guid_configured=bool(raw["guid"]),

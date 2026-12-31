@@ -92,7 +92,7 @@ def nothing_on_screen(monkeypatch):
 def loopback_lan(monkeypatch):
     """Make loopback the local network: the fake camera listens there."""
     local = lan.Lan({1: "127.0.0.1"}, (ipaddress.IPv4Network("127.0.0.0/8"),))
-    monkeypatch.setattr(lan, "current", lambda: local)
+    monkeypatch.setattr(lan, "current", lambda camera_networks=(): lan.Lan(local.interfaces, local.networks, tuple(camera_networks)))
     return local
 
 

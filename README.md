@@ -43,6 +43,9 @@ Optional, in `~/.config/cannonball/config.toml`; every setting is in
 [defaults.toml](https://github.com/thomergil/cannonball/blob/main/cannonball/defaults.toml):
 
 ```toml
+# Optional remote camera VLAN; list only camera subnets you trust.
+camera_networks = ["198.51.100.0/24"]
+
 [download]
 destination = "~/Pictures"
 ```
@@ -51,10 +54,19 @@ Logs: `~/Library/Logs/cannonball.log` (macOS), `~/.local/state/cannonball/cannon
 
 ## Notes
 
-- The camera and the computer must be on the same network. A VPN, a guest
-  network or Wi-Fi client isolation keeps the camera from finding the computer.
+- By default, Cannonball discovers and contacts cameras only on the computer's
+  local network. To permit a routed camera VLAN, add its IPv4 subnet(s) to
+  `camera_networks` in `config.toml`. This is an address allowlist; it does not
+  create routes or configure router/firewall rules. Keep the ranges narrow.
+- Routed cameras still need network support: reflect Bonjour/mDNS (UDP 5353)
+  between the Cannonball and camera VLANs so the camera hears Cannonball's
+  pairing announcement and Cannonball discovers the paired camera. Allow
+  Cannonball-to-camera ICMP echo and TCP port 15740; the TCP connection is
+  initiated by Cannonball. Use stateful return traffic rather than opening
+  broad access between VLANs. Guest-network or client isolation can still block
+  communication.
 - Linux firewall: on Debian and Ubuntu there is nothing to do, even with ufw on.
-  With firewalld (Fedora Server, for example), allow the camera in:
+  With firewalld (Fedora Server, for example), allow mDNS:
   `sudo firewall-cmd --permanent --add-service=mdns && sudo firewall-cmd --reload`.
 - If a transfer stalls, switch the camera off, wait 10 seconds, switch it on,
   then wait 30 seconds.

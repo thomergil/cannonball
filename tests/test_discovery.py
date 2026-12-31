@@ -47,6 +47,19 @@ def test_only_cameras_on_the_local_network(found):
     assert seen == ["10.8.1.9"]
 
 
+def test_camera_on_an_explicitly_allowed_network_is_discovered(found):
+    d, seen = found
+    d.lan = lan.Lan(
+        d.lan.interfaces,
+        d.lan.networks,
+        (ipaddress.IPv4Network("198.51.100.0/24"),),
+    )
+    paired = {consts.CAMERA_TXT_PAIRED_GUID: str(GUID).upper()}
+    d.found("198.51.100.25", paired)
+    d.found("198.51.101.25", paired)
+    assert seen == ["198.51.100.25"]
+
+
 def test_linux_announces_through_python_zeroconf_even_with_avahi(tmp_path, monkeypatch):
     """A Canon camera ignores avahi-daemon's answers, so a running avahi-daemon must not be used."""
     monkeypatch.setattr(discovery.sys, "platform", "linux")

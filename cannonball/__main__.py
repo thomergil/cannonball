@@ -175,13 +175,13 @@ class Supervisor:
 
     def check_host(self, host: str, local: lan.Lan, busy: bool) -> bool:
         """Follow one camera address; start a session when it is up. Returns busy.
-        An address off the local network is never contacted, and counts as a missed ping."""
+        Only local or explicitly allowed camera networks are contacted."""
         was_up = self.up.get(host, False)
-        here = host in local
-        if not here and host in self.hosts.configured and host not in self.off_network:
-            log.info("%s: not on the local network (%s); not contacting it", host, local.describe())
-        (self.off_network.discard if here else self.off_network.add)(host)
-        if here and ping(host, self.cfg.timing.ping_timeout):
+        in_scope = host in local
+        if not in_scope and host in self.hosts.configured and host not in self.off_network:
+            log.info("%s: outside local and allowed camera networks (%s); not contacting it", host, local.describe())
+        (self.off_network.discard if in_scope else self.off_network.add)(host)
+        if in_scope and ping(host, self.cfg.timing.ping_timeout):
             self.misses[host] = 0
             is_up = True
         else:
@@ -195,7 +195,7 @@ class Supervisor:
                 self.announce()  # make sure the freshly woken camera hears us
         elif was_up and not is_up:
             log.info("%s: camera left the network", host)
-        if here and is_up and not busy and time.monotonic() >= self.next_try.get(host, 0):
+        if in_scope and is_up and not busy and time.monotonic() >= self.next_try.get(host, 0):
             self.start_worker(host)
             return True
         return busy
@@ -219,7 +219,7 @@ class Supervisor:
         if self.check_worker():
             return True
         self.drain_events()
-        local = lan.current()
+        local = lan.current(self.cfg.camera_networks)
         self.check_discovery(local)
 
         busy = self.proc is not None

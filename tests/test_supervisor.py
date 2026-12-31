@@ -107,8 +107,8 @@ def test_configured_hosts_that_are_not_addresses_are_ignored(cfg_for, caplog):
 def test_one_network_snapshot_per_tick(cfg_for, monkeypatch):
     snapshots = []
 
-    def current():
-        snapshots.append(lan.Lan({len(snapshots): "127.0.0.1"}, (ipaddress.IPv4Network("127.0.0.0/8"),)))
+    def current(camera_networks=()):
+        snapshots.append(lan.Lan({len(snapshots): "127.0.0.1"}, (ipaddress.IPv4Network("127.0.0.0/8"),), tuple(camera_networks)))
         return snapshots[-1]
 
     monkeypatch.setattr(lan, "current", current)
@@ -170,6 +170,17 @@ def test_addresses_off_the_local_network_are_not_contacted(cfg_for, monkeypatch,
     assert not sup.up["192.168.1.50"]
 
 
+def test_an_allowed_routed_camera_can_be_contacted(cfg_for, monkeypatch, loopback_lan):
+    pinged, started = [], []
+    monkeypatch.setattr(main_module, "ping", lambda host, timeout: pinged.append(host) or True)
+    sup = Supervisor(cfg_for(hosts=["192.168.1.50"], camera_networks=["192.168.1.0/24"]), None, once=False)
+    monkeypatch.setattr(sup, "start_worker", started.append)
+    scoped = lan.current(sup.cfg.camera_networks)
+    assert sup.check_host("192.168.1.50", scoped, busy=False)
+    assert pinged == ["192.168.1.50"]
+    assert started == ["192.168.1.50"]
+
+
 def test_no_session_with_a_camera_off_the_local_network(cfg_for, monkeypatch, loopback_lan, caplog):
     started = []
     monkeypatch.setattr(main_module, "ping", lambda host, timeout: True)
@@ -179,8 +190,8 @@ def test_no_session_with_a_camera_off_the_local_network(cfg_for, monkeypatch, lo
     assert not sup.check_host("192.168.1.50", loopback_lan, busy=False)
     assert not sup.check_host("192.168.1.50", loopback_lan, busy=False)
     assert started == []
-    assert caplog.text.count("192.168.1.50: not on the local network (127.0.0.0/8)") == 1
+    assert caplog.text.count("192.168.1.50: outside local and allowed camera networks (127.0.0.0/8); not contacting it") == 1
     home = lan.Lan({1: "192.168.1.2"}, (ipaddress.IPv4Network("192.168.1.0/24"),))
     assert sup.check_host("192.168.1.50", home, busy=False) and started == ["192.168.1.50"]
     sup.check_host("192.168.1.50", loopback_lan, busy=True)
-    assert caplog.text.count("not on the local network") == 2  # told again after it was back
+    assert caplog.text.count("outside local and allowed camera networks") == 2  # told again after it was back

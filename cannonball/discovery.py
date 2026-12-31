@@ -15,7 +15,7 @@ Cannonball uses python-zeroconf's own responder, even where avahi-daemon runs.
 The camera accepts an answer only if its SRV, TXT and address records are in
 the additional section, with an IPv4 address first; avahi-daemon puts every
 record in the answer section and the IPv6 address first. Cameras are accepted,
-and this computer is announced, only on the local network (lan.py).
+and this computer is announced only on the computer's local interfaces (lan.py). The camera-address allowlist may also include routed subnets.
 """
 
 import contextlib
@@ -43,7 +43,7 @@ def computer_txt(guid: str, name: str) -> dict[str, str]:
 
 
 class Discovery(ABC):
-    """Announce this computer and report paired cameras on the local network."""
+    """Announce on local interfaces and report paired cameras in the permitted address scope."""
 
     RESPONDER: str  # what announces and browses, for the log
 
@@ -55,25 +55,28 @@ class Discovery(ABC):
         self.lan = lan.Lan({}, ())  # the local network at the last start()
 
     def found(self, address: str, txt: dict[str, str]) -> None:
-        """Pass on a record if it is a camera paired with us, on the local network."""
+        """Pass on a record if it is paired with us and local or explicitly allowed."""
         log.debug("mDNS record from %s: %r", address, txt)  # %r: the record is untrusted
         if txt.get(consts.CAMERA_TXT_PAIRED_GUID, "").upper() != self.guid:
             return  # another computer's record, or a camera paired elsewhere
         if address not in self.lan:
-            log.warning("ignoring camera at %r: not on the local network (%s)", address, self.lan.describe())
+            log.warning("ignoring camera at %r: outside local and allowed camera networks (%s)", address, self.lan.describe())
             return
         self._on_camera(address, txt)
 
     def start(self, local: lan.Lan) -> None:
-        """Start looking for cameras on *local*, the local network now."""
+        """Start looking for cameras on *local*, including explicitly allowed routed subnets."""
         self.lan = local
         # .github/workflows/docker.yml matches "mDNS through python-zeroconf" and "local network: ".
         log.info("mDNS through %s", self.RESPONDER)
-        if self.lan.networks:
-            log.info("local network: %s, on %s", self.lan.describe(),
+        local_networks = ", ".join(str(network) for network in self.lan.networks)
+        if local_networks:
+            log.info("local network: %s, on %s", local_networks,
                      ", ".join(f"{_interface_name(index)} {ip}" for index, ip in sorted(self.lan.interfaces.items())))
         else:
-            log.warning("%s yet", self.lan.describe())
+            log.warning("no Wi-Fi or Ethernet network yet")
+        if self.lan.camera_networks:
+            log.info("allowed camera networks: %s", ", ".join(str(network) for network in self.lan.camera_networks))
         self._start()
 
     def alive(self, local: lan.Lan) -> bool:
