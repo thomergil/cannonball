@@ -13,7 +13,7 @@ from dataclasses import dataclass
 from datetime import datetime
 from pathlib import Path, PurePath
 
-from . import canon, consts, disk, ptpip
+from . import canon, consts, disk, lan, ptpip
 
 DEFAULTS = Path(__file__).with_name("defaults.toml")
 DEFAULT_PATH = Path(consts.CONFIG_PATH).expanduser()
@@ -85,7 +85,7 @@ class Timing:
 class Config:
     download: Download
     hosts: list[str]
-    camera_networks: tuple[ipaddress.IPv4Network, ...]
+    networks: tuple[ipaddress.IPv4Network, ...]  # where cameras can be besides the local network
     name: str
     guid: uuid.UUID
     advertise: bool
@@ -151,7 +151,7 @@ def store_guid(cfg: "Config") -> uuid.UUID | None:
 
 
 # Top-level settings Cannonball no longer uses -> why. Ignored, so an old config file still works.
-RETIRED = {"networks": f"{consts.APP_NAME} finds the local network itself"}
+RETIRED: dict[str, str] = {}
 
 
 def _merge(base: dict, override: dict, where: str = "") -> dict:
@@ -197,19 +197,29 @@ def _include_extensions(values: list[str]) -> frozenset[str]:
     return frozenset(extensions)
 
 
-def _camera_networks(values: list[str]) -> tuple[ipaddress.IPv4Network, ...]:
-    """Parse explicit IPv4 camera networks; these permit routed cameras, not routes."""
-    networks = []
+def _networks(values: list[str]) -> tuple[ipaddress.IPv4Network, ...]:
+    """The networks setting without repeats. Host bits must be 0, as 0.1.5 required, so every
+    line 0.1.5 accepted still loads unless its prefix is shorter than lan.MIN_PREFIX."""
+    networks: dict[ipaddress.IPv4Network, None] = {}
     for value in values:
         try:
-            network = ipaddress.ip_network(value, strict=True)
-        except ValueError as e:
-            raise ValueError(f"camera_networks entries must be IPv4 subnets in CIDR notation, not {value!r}") from e
-        if not isinstance(network, ipaddress.IPv4Network):
-            raise ValueError(f"camera_networks entries must be IPv4 subnets in CIDR notation, not {value!r}")
-        if network not in networks:
-            networks.append(network)
+            network = ipaddress.IPv4Network(value)
+        except ValueError:
+            raise ValueError(f"networks must list IPv4 networks such as \"198.51.100.0/24\", not {value!r}{_network_hint(value)}") from None
+        if network.prefixlen < lan.MIN_PREFIX:
+            raise ValueError(f"networks must list networks no wider than /{lan.MIN_PREFIX}, not {value!r}")
+        networks[network] = None
     return tuple(networks)
+
+
+def _network_hint(value: str) -> str:
+    """For an address with a prefix, such as 192.168.1.50/24, a suggestion of the network it is
+    on, if that network is allowed; otherwise empty."""
+    try:
+        network = ipaddress.IPv4Network(value, strict=False)
+    except ValueError:
+        return ""
+    return f"; did you mean \"{network}\"?" if network.prefixlen >= lan.MIN_PREFIX else ""
 
 
 # Every timing.* value must be at least 0, and these more than 0 (at 0,
@@ -273,7 +283,7 @@ def load(path: Path | None = None) -> Config:
         user = tomllib.loads(path.read_text()) if path.exists() else {}
         retired = tuple(key for key in RETIRED if user.pop(key, None) is not None)
         raw = _merge(tomllib.loads(DEFAULTS.read_text()), user)
-        camera_networks = _camera_networks(raw["camera_networks"])
+        networks = _networks(raw["networks"])
         _check_ranges(raw)
         download = Download(**{
             **raw["download"],
@@ -294,7 +304,7 @@ def load(path: Path | None = None) -> Config:
     return Config(
         download=download,
         hosts=raw["hosts"],
-        camera_networks=camera_networks,
+        networks=networks,
         name=raw["name"] or socket.gethostname().split(".")[0],
         guid=guid,
         guid_configured=bool(raw["guid"]),

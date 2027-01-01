@@ -1,6 +1,6 @@
 <!-- AI-only. Terse facts. -->
 # Docker deployment (Linux host) — 2026-12-29, 2026-12-30
-**Status:** on the `docker` branch, not merged into main. Verified 2026-12-30 on a Synology (x86_64, DSM 7.4.1, Container Manager, compose v2.20.1), host networking, docker-branch image: logs `mDNS through python-zeroconf`; `local network:` = the one cabled port (other ports self-assigned 169.254, left out); EOS 90D connected seconds after joining the Wi-Fi.
+**Status:** released (Docker Hub). Verified 2026-12-30 on a Synology (x86_64, DSM 7.4.1, Container Manager, compose v2.20.1), host networking, pre-release image: logs `mDNS through python-zeroconf`; `local network:` = the one cabled port (other ports self-assigned 169.254, left out); EOS 90D connected seconds after joining Wi-Fi.
 
 ## Product
 - Issue #1: Docker on a Linux server/NAS. Owner 2026-12-29, verbatim: "Someone that wants to run in a docker container is a more advanced user and should be willing to spend more configuration effort." → Docker never adds steps, settings or code paths to the regular install (2026-11-20-simplicity-scope).

@@ -1,14 +1,12 @@
-"""This computer's local network and explicitly allowed routed camera subnets.
+"""This computer's local network: the subnets of its Wi-Fi and Ethernet interfaces.
 
-Cannonball announces itself only on the subnets of its Wi-Fi and Ethernet
-interfaces. By default, it browses for and talks to cameras only there; a
-configured camera network extends that address scope without adding an interface
-or changing where Cannonball announces itself. An interface counts if the system
-reports it as hardware (macOS) or as backed by a device (Linux), directly or
-through a bridge, bond, or VLAN on top of one. VPN tunnels, Docker and VM
-networks, and loopback are left out, whatever their addresses. Self-assigned
-link-local addresses (169.254.0.0/16) are left out too, and so are /31 and /32
-addresses on the computer's own interfaces.
+Cannonball announces itself and browses only there, and talks to cameras there
+and on the networks the user configured (`networks` in defaults.toml). An
+interface counts if the system reports it as hardware (macOS) or as backed by a
+device (Linux), directly or through a bridge, bond, or VLAN on top of one. VPN
+tunnels, Docker and VM networks, and loopback are left out, whatever their
+addresses. Self-assigned link-local addresses (169.254.0.0/16) are left out too,
+and so are /31 and /32 addresses.
 
 Where hardware cannot be told apart (no sysfs, or a container with its own
 network namespace, where sysfs shows no device at all), every interface counts.
@@ -41,52 +39,72 @@ MIN_PREFIX = 8
 # A /31 or /32 address (a point-to-point link or a failover address) has no room for a
 # camera beside this computer, and announcing it would hide the interface's real address.
 MAX_PREFIX = 30
+THIS_NETWORK = ipaddress.IPv4Network("0.0.0.0/8")  # "this network" (RFC 1122 3.2.1.3): no host has these addresses
 CF_STRING_ENCODING_UTF8 = 0x08000100  # kCFStringEncodingUTF8 (CFString.h)
 BSD_NAME_BYTES = 64  # room for an interface's BSD name; IFNAMSIZ is 16 (<net/if.h>)
 
 
 @dataclass
 class Lan:
-    """A snapshot of local interfaces and allowed camera ranges; compared by value."""
+    """A snapshot of the local network and the configured networks; compared by value to notice a change."""
 
     interfaces: dict[int, str]  # interface index -> an IPv4 address on it, to announce
-    networks: tuple[ipaddress.IPv4Network, ...]  # those interfaces' subnets
-    camera_networks: tuple[ipaddress.IPv4Network, ...] = ()  # explicitly allowed routed camera subnets
+    networks: tuple[ipaddress.IPv4Network, ...]  # those interfaces' subnets: where cameras are
+    configured: tuple[ipaddress.IPv4Network, ...] = ()  # the networks setting: further networks where cameras are
 
     def __contains__(self, address: str) -> bool:
-        """Whether a camera address is local or in an explicitly allowed camera subnet."""
+        """True if a camera can be at *address*: on a local subnet except its network and broadcast
+        addresses, or on a configured network except its network and broadcast addresses and any
+        address _no_camera rules out. The local subnets decide first: their hosts always count,
+        and their network and broadcast addresses never do, even inside a configured network."""
         try:
             ip = ipaddress.ip_address(address)
         except ValueError:
             return False
-        if not isinstance(ip, ipaddress.IPv4Address):
+        if any(_edge(ip, n) for n in self.networks):
             return False
-        local = any(ip in net and ip not in (net.network_address, net.broadcast_address) for net in self.networks)
-        # Explicit allowlists may use /31 or /32 to permit a point-to-point link or one camera.
-        allowed = any(ip in net and (net.prefixlen >= 31 or ip not in (net.network_address, net.broadcast_address))
-                      for net in self.camera_networks)
-        return local or allowed
+        if any(ip in n for n in self.networks):
+            return True
+        return not _no_camera(ip) and any(ip in n and not _edge(ip, n) for n in self.configured)
+
+    def beyond(self) -> tuple[ipaddress.IPv4Network, ...]:
+        """The configured networks not inside the local network: the ones that widen where cameras can be."""
+        return tuple(c for c in self.configured if not any(c.subnet_of(n) for n in self.networks))
 
     def describe(self) -> str:
-        """For logs: local subnets and any explicitly allowed camera subnets."""
-        local = ", ".join(str(n) for n in self.networks) or "no Wi-Fi or Ethernet network"
-        if not self.camera_networks:
-            return local
-        return f"{local}; allowed camera networks: {', '.join(str(n) for n in self.camera_networks)}"
+        """For the log: each subnet, or a note that there is none."""
+        return listed(self.networks) or "no Wi-Fi or Ethernet network"
+
+
+def listed(networks: tuple[ipaddress.IPv4Network, ...]) -> str:
+    """The networks as one comma-separated string for the log; empty when there are none."""
+    return ", ".join(str(n) for n in networks)
+
+
+def _edge(ip: ipaddress.IPv4Address | ipaddress.IPv6Address, net: ipaddress.IPv4Network) -> bool:
+    """Whether *ip* is *net*'s network or broadcast address; a /31 or /32 has neither (it names a link or one camera)."""
+    return net.num_addresses > 2 and ip in (net.network_address, net.broadcast_address)
+
+
+def _no_camera(ip: ipaddress.IPv4Address | ipaddress.IPv6Address) -> bool:
+    """Whether no camera can have *ip*: loopback, 0.0.0.0/8, multicast, reserved (255.255.255.255
+    included) or link-local. A wide configured network can contain these addresses; this check
+    keeps Cannonball from contacting loopback or an address no camera has."""
+    return ip.is_loopback or ip in THIS_NETWORK or ip.is_multicast or ip.is_reserved or ip.is_link_local
 
 
 _last = Lan({}, ())  # the last network read, kept while the system cannot be asked
 _warned: set[str] = set()  # kinds of error already logged
 
 
-def current(camera_networks: tuple[ipaddress.IPv4Network, ...] = ()) -> Lan:
-    """The local interfaces now, plus explicitly allowed routed camera subnets."""
+def current(configured: tuple[ipaddress.IPv4Network, ...] = ()) -> Lan:
+    """The local network now, with *configured*, the networks setting."""
     global _last
     try:
         _last = _read()
     except Exception as e:  # noqa: BLE001 - a system call failing must not stop the supervisor
         _warn_unreadable(type(e).__name__, str(e))
-    return Lan(_last.interfaces, _last.networks, tuple(camera_networks))
+    return Lan(_last.interfaces, _last.networks, configured)
 
 
 def _warn_unreadable(kind: str, message: str) -> None:

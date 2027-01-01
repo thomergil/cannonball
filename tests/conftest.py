@@ -92,8 +92,17 @@ def nothing_on_screen(monkeypatch):
 def loopback_lan(monkeypatch):
     """Make loopback the local network: the fake camera listens there."""
     local = lan.Lan({1: "127.0.0.1"}, (ipaddress.IPv4Network("127.0.0.0/8"),))
-    monkeypatch.setattr(lan, "current", lambda camera_networks=(): lan.Lan(local.interfaces, local.networks, tuple(camera_networks)))
+    monkeypatch.setattr(lan, "_read", lambda: local)
+    monkeypatch.setattr(lan, "_last", lan.Lan({}, ()))  # current() falls back to _last when a read fails; clear the value an earlier test left there
+    monkeypatch.setattr(lan, "_warned", set())
     return local
+
+
+@pytest.fixture
+def retired_setting(monkeypatch):
+    """The key of a made-up retired setting; Cannonball retires none now."""
+    monkeypatch.setitem(config.RETIRED, "legacy", "it is gone")
+    return "legacy"
 
 
 @pytest.fixture

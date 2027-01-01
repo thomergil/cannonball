@@ -47,13 +47,9 @@ def test_only_cameras_on_the_local_network(found):
     assert seen == ["10.8.1.9"]
 
 
-def test_camera_on_an_explicitly_allowed_network_is_discovered(found):
+def test_cameras_on_a_configured_network_too(found):
     d, seen = found
-    d.lan = lan.Lan(
-        d.lan.interfaces,
-        d.lan.networks,
-        (ipaddress.IPv4Network("198.51.100.0/24"),),
-    )
+    d.lan = lan.Lan(d.lan.interfaces, d.lan.networks, (ipaddress.IPv4Network("198.51.100.0/24"),))
     paired = {consts.CAMERA_TXT_PAIRED_GUID: str(GUID).upper()}
     d.found("198.51.100.25", paired)
     d.found("198.51.101.25", paired)
@@ -540,6 +536,17 @@ def test_start_logs_the_responder_and_interfaces(tmp_path, monkeypatch, caplog):
     Recorder(make_config(tmp_path)).start(lan.Lan({7: "10.8.0.61"}, (ipaddress.IPv4Network("10.8.0.0/24"),)))
     assert "mDNS through the recorder" in caplog.text
     assert "local network: 10.8.0.0/24, on eth0 10.8.0.61" in caplog.text
+
+
+def test_start_warns_about_configured_networks_outside_the_local_one(tmp_path, monkeypatch, caplog):
+    monkeypatch.setattr(discovery.socket, "if_indextoname", lambda index: {7: "eth0"}[index])
+    local = ipaddress.IPv4Network("10.8.0.0/24")
+    Recorder(make_config(tmp_path)).start(lan.Lan({7: "10.8.0.61"}, (local,), (local,)))
+    assert [r for r in caplog.records if r.levelname == "WARNING"] == []  # a networks line naming the local network
+    Recorder(make_config(tmp_path)).start(lan.Lan({7: "10.8.0.61"}, (local,), (local, ipaddress.IPv4Network("198.51.100.0/24"))))
+    assert [r.getMessage() for r in caplog.records if r.levelname == "WARNING"] == [
+        "the networks setting lets Cannonball find and contact cameras on 198.51.100.0/24, outside the local network;"
+        " remove any of these with no camera on it"]
 
 
 def test_start_without_an_interface_names_the_responder(tmp_path, caplog):

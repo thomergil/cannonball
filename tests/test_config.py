@@ -11,7 +11,7 @@ import uuid
 import pytest
 import tomli_w
 
-from cannonball import canon, config, disk
+from cannonball import canon, config, disk, lan
 
 
 @pytest.fixture(autouse=True)
@@ -47,9 +47,39 @@ def test_defaults(tmp_path):
     assert cfg.timing.op_timeout == defaults()["timing"]["op_timeout"]
 
 
-def test_camera_networks_are_parsed_and_deduplicated(tmp_path):
-    cfg = load(tmp_path, {"camera_networks": ["192.0.2.0/24", "198.51.100.17/32", "192.0.2.0/24"]})
-    assert cfg.camera_networks == (ipaddress.IPv4Network("192.0.2.0/24"), ipaddress.IPv4Network("198.51.100.17/32"))
+def test_networks_are_parsed_without_repeats(tmp_path):
+    cfg = load(tmp_path, {"networks": ["192.0.2.0/24", "198.51.100.17/32", "192.0.2.0/24", "203.0.113.5"]})
+    assert cfg.networks == tuple(map(ipaddress.IPv4Network, ["192.0.2.0/24", "198.51.100.17/32", "203.0.113.5/32"]))
+    assert load(tmp_path, {}).networks == ()
+
+
+def test_an_address_in_networks_gets_the_network_it_is_on_suggested(tmp_path):
+    with pytest.raises(config.ConfigError, match=r"not '192.168.1.50/24'; did you mean \"192.168.1.0/24\"\?"):
+        load(tmp_path, {"networks": ["192.168.1.50/24"]})
+
+
+def test_no_network_too_wide_to_load_is_suggested(tmp_path):
+    with pytest.raises(config.ConfigError) as e:
+        load(tmp_path, {"networks": ["10.1.2.3/4"]})
+    assert "did you mean" not in str(e.value)
+
+
+def test_an_address_in_the_widest_network_gets_it_suggested(tmp_path):
+    with pytest.raises(config.ConfigError, match=rf"did you mean \"10.0.0.0/{lan.MIN_PREFIX}\"\?"):
+        load(tmp_path, {"networks": [f"10.1.2.3/{lan.MIN_PREFIX}"]})
+
+
+def test_networks_may_be_as_wide_as_min_prefix_and_no_wider(tmp_path):
+    widest = f"10.0.0.0/{lan.MIN_PREFIX}"
+    assert load(tmp_path, {"networks": [widest]}).networks == (ipaddress.IPv4Network(widest),)
+    with pytest.raises(config.ConfigError, match=rf"no wider than /{lan.MIN_PREFIX}, not '10.0.0.0/{lan.MIN_PREFIX - 1}'"):
+        load(tmp_path, {"networks": [f"10.0.0.0/{lan.MIN_PREFIX - 1}"]})
+
+
+def test_a_networks_line_from_0_1_5_loads(tmp_path):
+    """The 0.1.5 README's example line; 0.1.6 to 0.3.1 ignored it."""
+    cfg = load(tmp_path, {"networks": ["192.168.1.0/24"]})
+    assert cfg.networks == (ipaddress.IPv4Network("192.168.1.0/24"),) and cfg.retired == ()
 
 
 def test_without_a_file(tmp_path, monkeypatch):
@@ -107,12 +137,11 @@ def test_unknown_setting_is_an_error(tmp_path, raw):
     [
         {"hosts": "192.168.1.50"},
         {"hosts": [5]},
-        {"camera_networks": "192.168.1.0/24"},
-        {"camera_networks": [5]},
-        {"camera_networks": ["not-a-subnet"]},
-        {"camera_networks": ["192.168.1.50/24"]},  # host bits set
-        {"camera_networks": ["2001:db8::/64"]},  # Canon cameras use IPv4
-
+        {"networks": "192.168.1.0/24"},
+        {"networks": [5]},
+        {"networks": ["not-a-subnet"]},
+        {"networks": ["2001:db8::/64"]},  # Canon cameras use IPv4
+        {"networks": ["0.0.0.0/0"]},  # wider than lan.MIN_PREFIX
         {"timing": {"op_timeout": "soon"}},
         {"timing": {"op_timeout": True}},
         {"timing": 3},
@@ -178,19 +207,19 @@ def test_whole_numbers_are_accepted_for_seconds(tmp_path):
     assert load(tmp_path, {"timing": {"op_timeout": 3}}).timing.op_timeout == 3.0
 
 
-def test_retired_networks_setting_is_ignored(tmp_path):
-    assert load(tmp_path, {"networks": ["10.20.0.0/23"]}).retired == ("networks",)
+def test_a_retired_setting_is_ignored(tmp_path, retired_setting):
+    assert load(tmp_path, {retired_setting: ["192.0.2.0/24"]}).retired == (retired_setting,)
     assert load(tmp_path, {}).retired == ()
 
 
-def test_retired_setting_is_logged(tmp_path, fresh_logging):
+def test_retired_setting_is_logged(tmp_path, fresh_logging, retired_setting):
     from cannonball.__main__ import arguments, supervisor
 
     log = tmp_path / "cannonball.log"
-    start(tmp_path, {"log_file": str(log), "networks": ["10.20.0.0/23"]})
+    start(tmp_path, {"log_file": str(log), retired_setting: ["192.0.2.0/24"]})
     sup, listener = supervisor(arguments(["-c", str(tmp_path / "config.toml")]))
     listener.stop()
-    assert "ignoring the networks setting: Cannonball finds the local network itself; you can delete it" in log.read_text()
+    assert "ignoring the legacy setting: it is gone; you can delete it" in log.read_text()
 
 
 def start(tmp_path, raw):

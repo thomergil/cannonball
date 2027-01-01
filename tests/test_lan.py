@@ -51,22 +51,70 @@ def test_any_prefix_on_a_hardware_interface(adapters):
     assert "10.8.0.0" not in local and "10.8.1.255" not in local  # the subnet's network and broadcast addresses
 
 
-def test_configured_camera_networks_expand_scope_not_advertised_interfaces(adapters):
+def test_configured_networks_add_camera_addresses_not_interfaces(adapters):
     adapters.append(adapter("en0", 4, "192.0.2.10/24"))
-    remote = ipaddress.IPv4Network("198.51.100.0/24")
-    local = lan.current((remote,))
+    local = lan.current((ipaddress.IPv4Network("198.51.100.0/24"),))
     assert local.interfaces == {4: "192.0.2.10"}
     assert local.networks == (ipaddress.IPv4Network("192.0.2.0/24"),)
-    assert "198.51.100.25" in local
+    assert "198.51.100.25" in local and "192.0.2.25" in local
     assert "198.51.101.25" not in local
-    assert "allowed camera networks: 198.51.100.0/24" in local.describe()
+    assert "198.51.100.0" not in local and "198.51.100.255" not in local  # the network and broadcast addresses
+    assert local.describe() == "192.0.2.0/24"
 
 
-def test_configured_camera_network_can_be_a_single_host(adapters):
-    host = ipaddress.IPv4Network("198.51.100.25/32")
-    local = lan.current((host,))
-    assert "198.51.100.25" in local
-    assert "198.51.100.26" not in local
+def test_a_configured_network_can_be_one_camera_or_a_link(adapters):
+    local = lan.current((ipaddress.IPv4Network("198.51.100.25/32"), ipaddress.IPv4Network("203.0.113.0/31")))
+    assert "198.51.100.25" in local and "203.0.113.0" in local and "203.0.113.1" in local
+    assert "198.51.100.26" not in local and "203.0.113.2" not in local
+
+
+def test_a_configured_slash_30_keeps_out_its_network_and_broadcast_addresses(adapters):
+    local = lan.current((ipaddress.IPv4Network("203.0.113.4/30"),))
+    assert "203.0.113.5" in local and "203.0.113.6" in local
+    assert "203.0.113.4" not in local and "203.0.113.7" not in local
+
+
+def test_a_wide_configured_network_admits_no_address_a_camera_cannot_have(adapters):
+    adapters.append(adapter("en0", 4, "192.168.1.10/24"))
+    configured = ["192.168.0.0/16", "127.0.0.0/8", "224.0.0.0/8", "240.0.0.0/8", "169.254.0.0/16", "0.0.0.0/8",
+                  "0.0.0.0/32", "255.255.255.255/32"]  # config accepts each of these
+    local = lan.current(tuple(map(ipaddress.IPv4Network, configured)))
+    assert "192.168.2.50" in local
+    for address in ("192.168.1.0", "192.168.1.255", "127.0.0.1", "224.0.0.251", "240.1.2.3", "255.255.255.255",
+                    "169.254.1.1", "0.0.0.0", "0.1.2.3", "0.255.255.254"):
+        assert address not in local, address
+
+
+def test_an_unreadable_network_keeps_the_configured_networks(adapters, monkeypatch):
+    adapters.append(adapter("en0", 4, "192.0.2.10/24"))
+    extra = (ipaddress.IPv4Network("198.51.100.0/24"),)
+    known = lan.current(extra)
+
+    def fail():
+        raise OSError("no answer")
+
+    monkeypatch.setattr(lan.ifaddr, "get_adapters", fail)
+    assert lan.current(extra) == known and "198.51.100.25" in lan.current(extra)
+
+
+def test_a_configured_network_inside_the_local_one_does_not_widen_it(adapters):
+    adapters.append(adapter("en0", 4, "192.0.2.10/24"))
+    assert lan.current(tuple(map(ipaddress.IPv4Network, ["192.0.2.128/25", "192.0.2.50/32"]))).beyond() == ()
+
+
+def test_a_configured_network_inside_the_local_one_keeps_every_local_address(adapters):
+    adapters.append(adapter("en0", 4, "192.0.2.10/24"))
+    local = lan.current((ipaddress.IPv4Network("192.0.2.0/25"),))
+    assert "192.0.2.127" in local and "192.0.2.128" in local  # the /25's edges, but hosts on the local /24
+
+
+def test_only_configured_networks_outside_the_local_one_widen_it(adapters):
+    adapters.append(adapter("en0", 4, "192.168.1.10/24"))
+    inside, wider, elsewhere = map(ipaddress.IPv4Network, ["192.168.1.0/24", "192.168.0.0/16", "198.51.100.0/24"])
+    assert lan.current((inside, wider, elsewhere)).beyond() == (wider, elsewhere)
+    assert lan.current((inside,)).beyond() == ()
+    adapters.clear()
+    assert lan.current((inside,)).beyond() == (inside,)  # no network yet: every configured one is outside
 
 
 def test_tunnels_containers_loopback_and_link_local_are_left_out(adapters):

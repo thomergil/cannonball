@@ -311,23 +311,23 @@ def launch(cfg, monkeypatch, ticked=False, waited=consts.LOCAL_NETWORK_GRACE):
 
 
 @pytest.mark.parametrize("ticked", [True, False])
-def test_a_retired_setting_is_told_until_the_user_ticks_the_box(cfg_for, monkeypatch, ticked):
-    cfg = cfg_for(networks=["192.0.2.0/24"])  # as copied from the old README example
-    assert cfg.retired == ("networks",)
+def test_a_retired_setting_is_told_until_the_user_ticks_the_box(cfg_for, monkeypatch, ticked, retired_setting):
+    cfg = cfg_for(legacy=["192.0.2.0/24"])
+    assert cfg.retired == ("legacy",)
     bar, shown = launch(cfg, monkeypatch, ticked)
     bar.check_retired(Snapshot())
     bar.check_retired(Snapshot())  # once per launch
     assert len(shown) == 1
     title, body = shown[0]
     assert title == TEXT["retired_title"] and str(cfg.path) in body
-    assert TEXT["retired_setting"].format(key="networks", why=config.RETIRED["networks"]) in body
+    assert TEXT["retired_setting"].format(key="legacy", why=config.RETIRED["legacy"]) in body
     bar, shown = launch(cfg, monkeypatch)  # the next launch
     bar.check_retired(Snapshot())
     assert len(shown) == (0 if ticked else 1)
 
 
-def test_the_notice_waits_for_the_local_network_prompt(cfg_for, monkeypatch):
-    bar, shown = launch(cfg_for(networks=[]), monkeypatch, waited=0)
+def test_the_notice_waits_for_the_local_network_prompt(cfg_for, monkeypatch, retired_setting):
+    bar, shown = launch(cfg_for(legacy=[]), monkeypatch, waited=0)
     bar.check_retired(Snapshot())
     bar.started -= consts.LOCAL_NETWORK_GRACE
     bar.check_retired(Snapshot(refused=True))  # the Local Network alert comes first
@@ -336,8 +336,8 @@ def test_the_notice_waits_for_the_local_network_prompt(cfg_for, monkeypatch):
     assert len(shown) == 1
 
 
-def test_the_alert_timer_considers_the_notice(cfg_for, monkeypatch):
-    bar, shown = launch(cfg_for(networks=[]), monkeypatch)
+def test_the_alert_timer_considers_the_notice(cfg_for, monkeypatch, retired_setting):
+    bar, shown = launch(cfg_for(legacy=[]), monkeypatch)
     bar.sup.status = SimpleNamespace(snapshot=Snapshot())
     bar.thread = SimpleNamespace(is_alive=lambda: True)
     bar.alert_flag = bar.sup.cfg.state_dir / consts.STATE_ALERTED
@@ -345,23 +345,23 @@ def test_the_alert_timer_considers_the_notice(cfg_for, monkeypatch):
     assert len(shown) == 1
 
 
-def test_suppressed_settings_add_up_across_launches(cfg_for, monkeypatch):
+def test_suppressed_settings_add_up_across_launches(cfg_for, monkeypatch, retired_setting):
     monkeypatch.setitem(config.RETIRED, "older", "it is gone too")
-    cfg = cfg_for(networks=[])
+    cfg = cfg_for(legacy=[])
     bar, _ = launch(cfg, monkeypatch, ticked=True)
-    bar.check_retired(Snapshot())  # ticked for networks
-    cfg.retired = ("networks", "older")
+    bar.check_retired(Snapshot())  # ticked for legacy
+    cfg.retired = ("legacy", "older")
     bar, shown = launch(cfg, monkeypatch, ticked=True)
     bar.check_retired(Snapshot())
-    assert shown[0][0] == TEXT["retired_title"] and "older" in shown[0][1] and "networks:" not in shown[0][1]
+    assert shown[0][0] == TEXT["retired_title"] and "older" in shown[0][1] and "legacy:" not in shown[0][1]
     bar, shown = launch(cfg, monkeypatch)
     bar.check_retired(Snapshot())
     assert shown == []
 
 
-@pytest.mark.parametrize("record", ['{"networks": true}', '"networks"', "[1, null]", "", "\xff", "[" * 10_000_000])
-def test_a_damaged_record_tells_again(cfg_for, monkeypatch, record):
-    cfg = cfg_for(networks=[])
+@pytest.mark.parametrize("record", ['{"legacy": true}', '"legacy"', "[1, null]", "", "\xff", "[" * 10_000_000])
+def test_a_damaged_record_tells_again(cfg_for, monkeypatch, record, retired_setting):
+    cfg = cfg_for(legacy=[])
     cfg.state_dir.mkdir(parents=True, exist_ok=True)
     (cfg.state_dir / consts.STATE_RETIRED_SUPPRESSED).write_bytes(record.encode("latin-1"))
     bar, shown = launch(cfg, monkeypatch)
@@ -369,8 +369,8 @@ def test_a_damaged_record_tells_again(cfg_for, monkeypatch, record):
     assert len(shown) == 1
 
 
-def test_a_record_that_cannot_be_written_is_logged(cfg_for, monkeypatch, caplog):
-    cfg = cfg_for(networks=[])
+def test_a_record_that_cannot_be_written_is_logged(cfg_for, monkeypatch, caplog, retired_setting):
+    cfg = cfg_for(legacy=[])
     (cfg.state_dir / consts.STATE_RETIRED_SUPPRESSED).mkdir(parents=True)  # stands in for a full disk or a read-only folder
     bar, shown = launch(cfg, monkeypatch, ticked=True)
     bar.check_retired(Snapshot())

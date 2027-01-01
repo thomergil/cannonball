@@ -1,14 +1,17 @@
 # Cannonball settings and their defaults.
 # Put the ones you want to change in ~/.config/cannonball/config.toml.
 
-# Camera IP addresses to watch, besides cameras found through mDNS.
+# Camera IP addresses to watch, besides cameras found on the network.
 # A fixed address for the camera, listed here, makes detection faster.
 hosts = []
 
-# Additional IPv4 subnets where cameras may be reached across a router.
-# mDNS must be reflected between the networks, and the router must allow
-# Cannonball to ping the camera and connect to it on TCP port 15740.
-camera_networks = []
+# Other networks where a camera can be, besides the local network: for example
+# ["198.51.100.0/24"] for a camera on another VLAN, or ["198.51.100.25"] for one
+# camera. The router between the networks must pass mDNS both ways (an mDNS
+# reflector) and let this computer ping the camera and connect to it on `port`
+# (below). Cannonball logs a warning naming each network here that is outside the
+# local network.
+networks = []
 
 # Name the camera shows for this computer. Empty: the hostname.
 name = ""
